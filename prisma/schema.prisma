@@ -1,0 +1,430 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SaaS Tenant Management
+model Tenant {
+  id          String   @id @default(cuid())
+  name        String
+  domain      String?  @unique
+  logo        String?
+  address     String?
+  phone       String?
+  email       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  users       User[]
+  customers   Customer[]
+  jobsheets   JobSheet[]
+  inventory   InventoryItem[]
+  categories  Category[]
+  invoices    Invoice[]
+  payments    Payment[]
+  reports     Report[]
+  
+  @@map("tenants")
+}
+
+// User & Staff Management
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String
+  password    String
+  phone       String?
+  avatar      String?
+  role        UserRole @default(STAFF)
+  isActive    Boolean  @default(true)
+  lastLoginAt DateTime?
+  tenantId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  jobsheets   JobSheet[]
+  invoices    Invoice[]
+  
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  STAFF
+  TECHNICIAN
+  CASHIER
+}
+
+// Customer Management
+model Customer {
+  id          String      @id @default(cuid())
+  name        String
+  email       String?
+  phone       String?
+  address     String?
+  avatar      String?
+  notes       String?
+  isActive    Boolean     @default(true)
+  tenantId    String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  // Relations
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  jobsheets   JobSheet[]
+  invoices    Invoice[]
+  vehicles    Vehicle[]
+  
+  @@map("customers")
+}
+
+// Vehicle Information
+model Vehicle {
+  id          String   @id @default(cuid())
+  make        String
+  model       String
+  year        Int
+  vin         String?  @unique
+  licensePlate String?
+  mileage     Int?
+  color       String?
+  notes       String?
+  customerId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  jobsheets   JobSheet[]
+  
+  @@map("vehicles")
+}
+
+// Category for services and inventory
+model Category {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  type        CategoryType
+  tenantId    String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  // Relations
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  services    Service[]
+  inventory   InventoryItem[]
+  
+  @@map("categories")
+}
+
+enum CategoryType {
+  SERVICE
+  PART
+  PRODUCT
+}
+
+// Service Catalog
+model Service {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  price       Decimal
+  duration    Int?     // in minutes
+  categoryId  String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  jobItems    JobItem[]
+  
+  @@map("services")
+}
+
+// Job Sheet / Repair Ticket
+model JobSheet {
+  id              String      @id @default(cuid())
+  ticketNumber    String      @unique
+  customerId      String
+  vehicleId       String
+  assignedToId    String?
+  tenantId        String
+  status          JobStatus   @default(PENDING)
+  priority        Priority    @default(MEDIUM)
+  estimatedCost   Decimal?
+  actualCost      Decimal?
+  estimatedTime   Int?        // in minutes
+  actualTime      Int?        // in minutes
+  customerNotes   String?
+  technicianNotes String?
+  completionDate  DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  // Relations
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  vehicle         Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  assignedTo      User?       @relation(fields: [assignedToId], references: [id])
+  items           JobItem[]
+  payments        Payment[]
+  invoices        Invoice[]
+  
+  @@map("jobsheets")
+}
+
+enum JobStatus {
+  PENDING
+  IN_PROGRESS
+  WAITING_PARTS
+  COMPLETED
+  CANCELLED
+  PAID
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// Job Sheet Items
+model JobItem {
+  id          String    @id @default(cuid())
+  jobSheetId  String
+  serviceId   String?
+  description String
+  quantity    Int       @default(1)
+  unitPrice   Decimal
+  totalPrice  Decimal
+  itemType    ItemType  @default(SERVICE)
+  notes       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  // Relations
+  jobSheet    JobSheet  @relation(fields: [jobSheetId], references: [id], onDelete: Cascade)
+  service     Service?  @relation(fields: [serviceId], references: [id])
+  
+  @@map("jobitems")
+}
+
+enum ItemType {
+  SERVICE
+  PART
+  LABOR
+}
+
+// Inventory Management
+model InventoryItem {
+  id            String           @id @default(cuid())
+  name          String
+  description   String?
+  sku           String?          @unique
+  barcode       String?
+  categoryId    String
+  quantity      Int              @default(0)
+  minStock      Int              @default(0)
+  maxStock      Int?
+  unitPrice     Decimal
+  sellingPrice  Decimal
+  supplier      String?
+  location      String?
+  isActive      Boolean          @default(true)
+  tenantId      String
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  
+  // Relations
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  category      Category         @relation(fields: [categoryId], references: [id])
+  transactions  InventoryTransaction[]
+  
+  @@map("inventory_items")
+}
+
+// Inventory Transactions
+model InventoryTransaction {
+  id            String              @id @default(cuid())
+  itemId        String
+  type          TransactionType
+  quantity      Int
+  unitPrice     Decimal
+  totalPrice    Decimal
+  referenceId   String?             // JobSheet ID or other reference
+  notes         String?
+  createdBy     String
+  createdAt     DateTime            @default(now())
+  
+  // Relations
+  item          InventoryItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  
+  @@map("inventory_transactions")
+}
+
+enum TransactionType {
+  IN
+  OUT
+  ADJUSTMENT
+  RETURN
+}
+
+// Invoice System
+model Invoice {
+  id              String      @id @default(cuid())
+  invoiceNumber   String      @unique
+  customerId      String
+  jobSheetId      String?
+  subtotal        Decimal
+  tax             Decimal     @default(0)
+  discount        Decimal     @default(0)
+  total           Decimal
+  status          InvoiceStatus @default(DRAFT)
+  dueDate         DateTime?
+  paidDate        DateTime?
+  notes           String?
+  pdfUrl          String?
+  whatsappSent    Boolean     @default(false)
+  tenantId        String
+  createdBy       String
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  // Relations
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  jobSheet        JobSheet?   @relation(fields: [jobSheetId], references: [id])
+  creator         User        @relation(fields: [createdBy], references: [id])
+  items           InvoiceItem[]
+  payments        Payment[]
+  
+  @@map("invoices")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+// Invoice Items
+model InvoiceItem {
+  id          String   @id @default(cuid())
+  invoiceId   String
+  description String
+  quantity    Int
+  unitPrice   Decimal
+  totalPrice  Decimal
+  
+  // Relations
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  
+  @@map("invoice_items")
+}
+
+// Payment Management
+model Payment {
+  id            String        @id @default(cuid())
+  invoiceId     String?
+  jobSheetId    String?
+  customerId    String
+  amount        Decimal
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  transactionId String?       @unique
+  notes         String?
+  processedBy   String
+  processedAt   DateTime      @default(now())
+  tenantId      String
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  // Relations
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice       Invoice?      @relation(fields: [invoiceId], references: [id])
+  jobSheet      JobSheet?     @relation(fields: [jobSheetId], references: [id])
+  
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  E_WALLET
+  QR_CODE
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+// WhatsApp Templates
+model WhatsAppTemplate {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  content     String
+  type        TemplateType
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("whatsapp_templates")
+}
+
+enum TemplateType {
+  JOB_STATUS_UPDATE
+  INVOICE_SENT
+  PAYMENT_REMINDER
+  PROMOTION
+  APPOINTMENT_REMINDER
+}
+
+// Reports
+model Report {
+  id          String       @id @default(cuid())
+  name        String
+  type        ReportType
+  parameters  Json?
+  data        Json?
+  generatedBy String
+  tenantId    String
+  createdAt   DateTime     @default(now())
+  
+  // Relations
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@map("reports")
+}
+
+enum ReportType {
+  SALES
+  INVENTORY
+  CUSTOMER
+  STAFF_PERFORMANCE
+  FINANCIAL
+  JOBSHEET
+}
